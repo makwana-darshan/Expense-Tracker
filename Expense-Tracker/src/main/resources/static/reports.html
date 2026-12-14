@@ -727,31 +727,59 @@
 			drawPieChart(canvasId, expenses);
 		}
 
-		// ── Render expense list ──────────────────────────────────────────────
+		// ── Render expense list (safe DOM APIs to prevent XSS) ───────────────
 		function renderExpenses(expenses, containerId) {
 			const container = document.getElementById(containerId);
 			if (!expenses || expenses.length === 0) {
 				container.innerHTML = `<div class="empty-state"><i class="bi bi-inbox"></i>No expenses found</div>`;
 				return;
 			}
-			container.innerHTML = expenses.map(e => `
-				<div class="report-item">
-					<div class="report-item-left">
-						<div class="report-item-icon" style="background:var(--accent-dim);">${CAT_ICONS[e.category] || '📦'}</div>
-						<div>
-							<div class="report-item-title">${e.title}</div>
-							<div class="report-item-meta">${e.date} &bull; <span class="badge-category badge-${e.category}">${e.category}</span> &bull; ${e.paymentMethod || '-'}</div>
-						</div>
-					</div>
-					<div class="report-item-amount">${formatCurrency(e.amount)}</div>
-				</div>
-			`).join('');
+			const nodes = expenses.map(e => {
+				const item = document.createElement('div');
+				item.className = 'report-item';
+
+				const left = document.createElement('div');
+				left.className = 'report-item-left';
+
+				const icon = document.createElement('div');
+				icon.className = 'report-item-icon';
+				icon.style.background = 'var(--accent-dim)';
+				icon.textContent = CAT_ICONS[e.category] || '📦';
+
+				const textWrap = document.createElement('div');
+				const titleEl = document.createElement('div');
+				titleEl.className = 'report-item-title';
+				titleEl.textContent = e.title || '';
+
+				const metaEl = document.createElement('div');
+				metaEl.className = 'report-item-meta';
+				const catBadge = document.createElement('span');
+				catBadge.className = `badge-category badge-${e.category || 'OTHER'}`;
+				catBadge.textContent = e.category || 'OTHER';
+				metaEl.append(
+					document.createTextNode(`${e.date || '-'} • `),
+					catBadge,
+					document.createTextNode(` • ${e.paymentMethod || '-'}`)
+				);
+
+				textWrap.append(titleEl, metaEl);
+				left.append(icon, textWrap);
+
+				const amtEl = document.createElement('div');
+				amtEl.className = 'report-item-amount';
+				amtEl.textContent = formatCurrency(e.amount);
+
+				item.append(left, amtEl);
+				return item;
+			});
+			container.replaceChildren(...nodes);
 		}
 
 		// ── Load functions ───────────────────────────────────────────────────
 		async function loadWeekly() {
 			try {
 				const res = await fetch(`${BASE_URL}/report/weekly/${user.id}`, {headers: {'Authorization': 'Bearer ' + token}});
+				if (res.status === 401 || res.status === 403) {logout(); return;}
 				const data = await res.json();
 				const expenses = data.data || [];
 				document.getElementById('weeklyTotal').textContent = formatCurrency(calcTotal(expenses));
@@ -765,6 +793,7 @@
 			const year = document.getElementById('monthYearSelect').value;
 			try {
 				const res = await fetch(`${BASE_URL}/report/monthly/${user.id}/${month}/${year}`, {headers: {'Authorization': 'Bearer ' + token}});
+				if (res.status === 401 || res.status === 403) {logout(); return;}
 				const data = await res.json();
 				const expenses = data.data || [];
 				document.getElementById('monthlyTotal').textContent = formatCurrency(calcTotal(expenses));
@@ -777,6 +806,7 @@
 			const year = document.getElementById('yearSelect').value;
 			try {
 				const res = await fetch(`${BASE_URL}/report/yearly/${user.id}/${year}`, {headers: {'Authorization': 'Bearer ' + token}});
+				if (res.status === 401 || res.status === 403) {logout(); return;}
 				const data = await res.json();
 				const expenses = data.data || [];
 				document.getElementById('yearlyTotal').textContent = formatCurrency(calcTotal(expenses));
@@ -789,6 +819,7 @@
 			const cat = document.getElementById('catSelect').value;
 			try {
 				const res = await fetch(`${BASE_URL}/report/category/${user.id}/${cat}`, {headers: {'Authorization': 'Bearer ' + token}});
+				if (res.status === 401 || res.status === 403) {logout(); return;}
 				const data = await res.json();
 				const expenses = data.data || [];
 				document.getElementById('categoryTotal').textContent = formatCurrency(calcTotal(expenses));

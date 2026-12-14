@@ -794,15 +794,22 @@
 		document.getElementById('userAvatar').textContent = user.fullName.charAt(0).toUpperCase();
 
 		let allExpenses = [];
+		let editingExpenseTime = null;
 
 		function formatCurrency(a) {return '₹' + parseFloat(a || 0).toLocaleString('en-IN', {minimumFractionDigits: 2});}
-		function getBadge(c) {return `<span class="badge-category badge-${c}">${c}</span>`;}
+		function createCategoryBadge(c) {
+			const span = document.createElement('span');
+			span.className = `badge-category badge-${c || 'OTHER'}`;
+			span.textContent = c || 'OTHER';
+			return span;
+		}
 
 		async function loadExpenses() {
 			try {
 				const res = await fetch(`${BASE_URL}/expense/getAll/${user.id}`, {
 					headers: {'Authorization': 'Bearer ' + token}
 				});
+				if (res.status === 401 || res.status === 403) {logout(); return;}
 				const data = await res.json();
 				if (!res.ok) {
 					document.getElementById('expenseCount').textContent = 'Error: ' + (data.message || 'Failed to load');
@@ -823,23 +830,67 @@
 				tbody.innerHTML = `<tr><td colspan="7"><div class="empty-state"><i class="bi bi-inbox"></i>No expenses found</div></td></tr>`;
 				return;
 			}
-			tbody.innerHTML = expenses.map((e, i) => `
-        <tr>
-          <td style="color:var(--muted);font-size:0.8rem;">${i + 1}</td>
-          <td>
-            <strong>${e.title}</strong>
-            ${e.description ? `<br><small style="color:var(--muted);">${e.description}</small>` : ''}
-          </td>
-          <td>${getBadge(e.category)}</td>
-          <td style="color:var(--muted);font-size:0.8rem;">${e.date}</td>
-          <td style="color:var(--muted);font-size:0.8rem;">${e.paymentMethod || '-'}</td>
-          <td style="text-align:right;"><span class="amount-text">${formatCurrency(e.amount)}</span></td>
-          <td style="text-align:center;">
-            <button class="btn-icon btn-edit me-1" onclick="openEdit(${JSON.stringify(e).replace(/"/g, '&quot;')})"><i class="bi bi-pencil"></i></button>
-            <button class="btn-icon btn-delete" onclick="deleteExpense(${e.id})"><i class="bi bi-trash"></i></button>
-          </td>
-        </tr>
-      `).join('');
+			const rows = expenses.map((e, i) => {
+				const tr = document.createElement('tr');
+
+				const numTd = document.createElement('td');
+				numTd.style.cssText = 'color:var(--muted);font-size:0.8rem;';
+				numTd.textContent = String(i + 1);
+
+				const titleTd = document.createElement('td');
+				const strong = document.createElement('strong');
+				strong.textContent = e.title || '';
+				titleTd.appendChild(strong);
+				if (e.description) {
+					titleTd.appendChild(document.createElement('br'));
+					const small = document.createElement('small');
+					small.style.color = 'var(--muted)';
+					small.textContent = e.description;
+					titleTd.appendChild(small);
+				}
+
+				const catTd = document.createElement('td');
+				catTd.appendChild(createCategoryBadge(e.category));
+
+				const dateTd = document.createElement('td');
+				dateTd.style.cssText = 'color:var(--muted);font-size:0.8rem;';
+				dateTd.textContent = e.date || '-';
+
+				const payTd = document.createElement('td');
+				payTd.style.cssText = 'color:var(--muted);font-size:0.8rem;';
+				payTd.textContent = e.paymentMethod || '-';
+
+				const amtTd = document.createElement('td');
+				amtTd.style.textAlign = 'right';
+				const amtSpan = document.createElement('span');
+				amtSpan.className = 'amount-text';
+				amtSpan.textContent = formatCurrency(e.amount);
+				amtTd.appendChild(amtSpan);
+
+				const actionTd = document.createElement('td');
+				actionTd.style.textAlign = 'center';
+
+				const editBtn = document.createElement('button');
+				editBtn.className = 'btn-icon btn-edit me-1';
+				editBtn.type = 'button';
+				const editIcon = document.createElement('i');
+				editIcon.className = 'bi bi-pencil';
+				editBtn.appendChild(editIcon);
+				editBtn.addEventListener('click', () => openEdit(e));
+
+				const delBtn = document.createElement('button');
+				delBtn.className = 'btn-icon btn-delete';
+				delBtn.type = 'button';
+				const delIcon = document.createElement('i');
+				delIcon.className = 'bi bi-trash';
+				delBtn.appendChild(delIcon);
+				delBtn.addEventListener('click', () => deleteExpense(e.id));
+
+				actionTd.append(editBtn, delBtn);
+				tr.append(numTd, titleTd, catTd, dateTd, payTd, amtTd, actionTd);
+				return tr;
+			});
+			tbody.replaceChildren(...rows);
 		}
 
 		function filterExpenses() {
@@ -847,7 +898,7 @@
 			const cat = document.getElementById('categoryFilter').value;
 			const pay = document.getElementById('paymentFilter').value;
 			const filtered = allExpenses.filter(e =>
-				(!search || e.title.toLowerCase().includes(search)) &&
+				(!search || (e.title || '').toLowerCase().includes(search)) &&
 				(!cat || e.category === cat) &&
 				(!pay || e.paymentMethod === pay)
 			);
@@ -855,6 +906,7 @@
 		}
 
 		function openEdit(expense) {
+			editingExpenseTime = expense.time || null;
 			document.getElementById('editId').value = expense.id;
 			document.getElementById('editTitle').value = expense.title;
 			document.getElementById('editAmount').value = expense.amount;
@@ -869,15 +921,35 @@
 			const icons = {success: 'bi-check-circle-fill', error: 'bi-x-circle-fill', info: 'bi-info-circle-fill'};
 			const t = document.createElement('div');
 			t.className = `toast-notif ${type}`;
-			t.innerHTML = `
-				<div class="toast-icon"><i class="bi ${icons[type]}"></i></div>
-				<div class="toast-body">
-					<div class="toast-title">${title}</div>
-					<div class="toast-msg">${msg}</div>
-				</div>
-				<button class="toast-close" onclick="this.parentElement.classList.add('hide')"><i class="bi bi-x"></i></button>
-				<div class="toast-bar"></div>
-			`;
+
+			const iconWrap = document.createElement('div');
+			iconWrap.className = 'toast-icon';
+			const iconEl = document.createElement('i');
+			iconEl.className = `bi ${icons[type] || icons.info}`;
+			iconWrap.appendChild(iconEl);
+
+			const body = document.createElement('div');
+			body.className = 'toast-body';
+			const titleEl = document.createElement('div');
+			titleEl.className = 'toast-title';
+			titleEl.textContent = title;
+			const msgEl = document.createElement('div');
+			msgEl.className = 'toast-msg';
+			msgEl.textContent = msg;
+			body.append(titleEl, msgEl);
+
+			const closeBtn = document.createElement('button');
+			closeBtn.className = 'toast-close';
+			closeBtn.type = 'button';
+			const closeIcon = document.createElement('i');
+			closeIcon.className = 'bi bi-x';
+			closeBtn.appendChild(closeIcon);
+			closeBtn.addEventListener('click', () => t.classList.add('hide'));
+
+			const bar = document.createElement('div');
+			bar.className = 'toast-bar';
+
+			t.append(iconWrap, body, closeBtn, bar);
 			document.getElementById('toastContainer').appendChild(t);
 			setTimeout(() => {t.classList.add('hide'); setTimeout(() => t.remove(), 250);}, 3500);
 		}
@@ -890,13 +962,13 @@
 			btn.disabled = true; btnText.textContent = 'Saving...'; spinner.classList.remove('d-none');
 
 			const payload = {
-				title: document.getElementById('editTitle').value,
+				title: document.getElementById('editTitle').value.trim(),
 				amount: parseFloat(document.getElementById('editAmount').value),
 				date: document.getElementById('editDate').value,
-				description: document.getElementById('editDescription').value,
+				description: document.getElementById('editDescription').value.trim(),
 				category: document.getElementById('editCategory').value,
 				paymentMethod: document.getElementById('editPayment').value,
-				time: '00:00:00'
+				time: editingExpenseTime
 			};
 
 			try {

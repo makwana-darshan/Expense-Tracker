@@ -112,7 +112,7 @@
     // ── 9. After DOM ready, inject button if wrap exists
     document.addEventListener('DOMContentLoaded', function() {
         const wrap = document.getElementById('themeToggleWrap');
-        if (wrap) {
+        if (wrap && !document.getElementById('themeToggleBtn')) {
             wrap.innerHTML = renderThemeToggle();
         }
         updateToggleUI(getSavedTheme());

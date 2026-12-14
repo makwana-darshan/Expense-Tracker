@@ -670,14 +670,73 @@
 		document.getElementById('userAvatar').textContent = user.fullName.charAt(0).toUpperCase();
 
 		// Default date/time
-		const now = new Date();
-		document.getElementById('date').value = now.toISOString().split('T')[0];
-		document.getElementById('time').value = now.toTimeString().slice(0, 5);
+		function setDefaultDateTime() {
+			const now = new Date();
+			const yyyy = now.getFullYear();
+			const mm = String(now.getMonth() + 1).padStart(2, '0');
+			const dd = String(now.getDate()).padStart(2, '0');
+			document.getElementById('date').value = `${yyyy}-${mm}-${dd}`;
+			document.getElementById('time').value = now.toTimeString().slice(0, 5);
+		}
+		setDefaultDateTime();
+
+		function showError(msg) {
+			document.getElementById('errorMsg').textContent = msg;
+			document.getElementById('errorAlert').classList.add('show');
+			document.getElementById('successAlert').classList.remove('show');
+		}
+
+		function hideError() {
+			document.getElementById('errorAlert').classList.remove('show');
+		}
+
+		function showToast(type, title, msg) {
+			const icons = {success: 'bi-check-circle-fill', error: 'bi-x-circle-fill', info: 'bi-info-circle-fill'};
+			const t = document.createElement('div');
+			t.className = `toast-notif ${type}`;
+
+			const iconWrap = document.createElement('div');
+			iconWrap.className = 'toast-icon';
+			const iconEl = document.createElement('i');
+			iconEl.className = `bi ${icons[type] || icons.info}`;
+			iconWrap.appendChild(iconEl);
+
+			const body = document.createElement('div');
+			body.className = 'toast-body';
+			const titleEl = document.createElement('div');
+			titleEl.className = 'toast-title';
+			titleEl.textContent = title;
+			const msgEl = document.createElement('div');
+			msgEl.className = 'toast-msg';
+			msgEl.textContent = msg;
+			body.append(titleEl, msgEl);
+
+			const closeBtn = document.createElement('button');
+			closeBtn.className = 'toast-close';
+			closeBtn.type = 'button';
+			const closeIcon = document.createElement('i');
+			closeIcon.className = 'bi bi-x';
+			closeBtn.appendChild(closeIcon);
+			closeBtn.addEventListener('click', () => t.classList.add('hide'));
+
+			const bar = document.createElement('div');
+			bar.className = 'toast-bar';
+
+			t.append(iconWrap, body, closeBtn, bar);
+			document.getElementById('toastContainer').appendChild(t);
+			setTimeout(() => {t.classList.add('hide'); setTimeout(() => t.remove(), 250);}, 3500);
+		}
+
+		function logout() {
+			sessionStorage.clear();
+			window.location.href = '/login';
+		}
 
 		function selectCategory(el) {
 			document.querySelectorAll('.cat-btn').forEach(b => b.classList.remove('selected'));
 			el.classList.add('selected');
 			document.getElementById('category').value = el.dataset.value;
+			hideError();
 		}
 
 		function selectPayment(el) {
@@ -688,6 +747,7 @@
 
 		document.getElementById('expenseForm').addEventListener('submit', async function (e) {
 			e.preventDefault();
+			hideError();
 
 			const category = document.getElementById('category').value;
 			if (!category) {
@@ -702,13 +762,14 @@
 			btnText.innerHTML = 'Saving...';
 			spinner.classList.remove('d-none');
 
+			const timeVal = document.getElementById('time').value;
 			const payload = {
-				title: document.getElementById('title').value,
+				title: document.getElementById('title').value.trim(),
 				amount: parseFloat(document.getElementById('amount').value),
 				date: document.getElementById('date').value,
-				time: document.getElementById('time').value + ':00',
-				description: document.getElementById('description').value,
-				category: document.getElementById('category').value,
+				time: timeVal ? (timeVal.length === 5 ? timeVal + ':00' : timeVal) : null,
+				description: document.getElementById('description').value.trim(),
+				category: category,
 				paymentMethod: document.getElementById('paymentMethod').value || null
 			};
 
@@ -718,6 +779,10 @@
 					headers: {'Content-Type': 'application/json', 'Authorization': 'Bearer ' + token},
 					body: JSON.stringify(payload)
 				});
+				if (res.status === 401 || res.status === 403) {
+					logout();
+					return;
+				}
 				const data = await res.json();
 
 				if (res.ok && data.statusCode === 201) {
@@ -726,7 +791,7 @@
 					document.querySelectorAll('.cat-btn, .pay-btn').forEach(b => b.classList.remove('selected'));
 					document.getElementById('category').value = '';
 					document.getElementById('paymentMethod').value = '';
-					document.getElementById('date').value = now.toISOString().split('T')[0];
+					setDefaultDateTime();
 				} else {
 					showToast('error', 'Failed', data.message || 'Something went wrong');
 				}

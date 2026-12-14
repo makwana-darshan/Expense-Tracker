@@ -38,4 +38,8 @@ public class RecurringExpenseDao {
 	public void delete(Long id) {
 		recurringExpenseRepository.deleteById(id);
 	}
+
+	public void deleteAllByUserId(Long userId) {
+		recurringExpenseRepository.deleteAllByUserId(userId);
+	}
 }

@@ -10,6 +10,7 @@ import org.springframework.security.crypto.bcrypt.BCryptPasswordEncoder;
 import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.security.web.SecurityFilterChain;
 import org.springframework.security.web.authentication.UsernamePasswordAuthenticationFilter;
+import org.springframework.security.web.header.writers.ReferrerPolicyHeaderWriter;
 
 @Configuration
 @EnableMethodSecurity
@@ -26,6 +27,10 @@ public class SecurityConfig {
 	@Bean
 	public SecurityFilterChain securityFilterChain(HttpSecurity http) throws Exception {
 		http.csrf(csrf -> csrf.disable())
+				.headers(headers -> headers
+						.frameOptions(frame -> frame.deny())
+						.referrerPolicy(referrer -> referrer
+								.policy(ReferrerPolicyHeaderWriter.ReferrerPolicy.STRICT_ORIGIN_WHEN_CROSS_ORIGIN)))
 				.sessionManagement(session -> session.sessionCreationPolicy(SessionCreationPolicy.STATELESS))
 				.authorizeHttpRequests(auth -> auth
 						// ── Public endpoints ─────────────────────────────────────────
@@ -34,9 +39,10 @@ public class SecurityConfig {
 						.permitAll()
 
 						// ── Static frontend files ────────────────────────────────────
-						.requestMatchers("/", "/*.html", "/*.js", "/*.css", "/*.ico", "/uploads/**", "/login",
-								"/register", "/dashboard", "/add-expense", "/view-expense", "/reports",
-								"/change-password", "/reset-password", "/admin-dashboard")
+						.requestMatchers("/", "/expense-tracker", "/*.html", "/*.js", "/*.css", "/*.ico",
+								"/uploads/**", "/login", "/register", "/dashboard", "/add-expense",
+								"/view-expense", "/reports", "/change-password", "/reset-password",
+								"/admin-dashboard")
 						.permitAll()
 
 						// ── ADMIN-only endpoints ─────────────────────────────────────

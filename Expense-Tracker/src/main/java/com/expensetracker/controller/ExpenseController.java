@@ -74,8 +74,8 @@ public class ExpenseController {
 	}
 
 	@PutMapping("/update/{id}")
-	public ResponseEntity<ResponseStructure<Expense>> updateExpense(@Valid @PathVariable Long id,
-			@RequestBody Expense expense) {
+	public ResponseEntity<ResponseStructure<Expense>> updateExpense(@PathVariable Long id,
+			@Valid @RequestBody Expense expense) {
 		return expenseService.updateExpense(id, expense);
 	}
 

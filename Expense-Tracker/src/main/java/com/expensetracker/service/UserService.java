@@ -1,6 +1,7 @@
 package com.expensetracker.service;
 
 import java.io.IOException;
+import java.math.BigDecimal;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.Paths;
@@ -14,27 +15,40 @@ import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
 import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
 import org.springframework.web.multipart.MultipartFile;
 
 import com.expensetracker.configuration.JwtUtil;
 import com.expensetracker.configuration.SecurityUtils;
+import com.expensetracker.dao.ExpenseDao;
+import com.expensetracker.dao.RecurringExpenseDao;
 import com.expensetracker.dao.UserDao;
 import com.expensetracker.dto.ChangePasswordRequest;
 import com.expensetracker.dto.LoginResponse;
-import com.expensetracker.dto.UpdateProfileRequest;
 import com.expensetracker.dto.ResponseStructure;
+import com.expensetracker.dto.UpdateProfileRequest;
 import com.expensetracker.entity.User;
 import com.expensetracker.enums.Roles;
 import com.expensetracker.exception.DuplicateEmailException;
 import com.expensetracker.exception.InvalidPasswordException;
 import com.expensetracker.exception.UnauthorizedAccessException;
 import com.expensetracker.exception.UserNotFoundException;
+import com.expensetracker.repository.PasswordResetTokenRepository;
 
 @Service
 public class UserService {
 
 	@Autowired
 	public UserDao userDao;
+
+	@Autowired
+	private ExpenseDao expenseDao;
+
+	@Autowired
+	private RecurringExpenseDao recurringExpenseDao;
+
+	@Autowired
+	private PasswordResetTokenRepository tokenRepository;
 
 	@Autowired
 	private PasswordEncoder passwordEncoder;
@@ -69,6 +83,8 @@ public class UserService {
 
 		if (user == null)
 			throw new UserNotFoundException("No account found with email: " + email);
+		if (Boolean.FALSE.equals(user.getStatus()))
+			throw new UnauthorizedAccessException("Account is disabled. Please contact an administrator.");
 		if (!passwordEncoder.matches(password, user.getPassword()))
 			throw new InvalidPasswordException("Incorrect password. Please try again.");
 
@@ -150,17 +166,19 @@ public class UserService {
 			throw new IllegalArgumentException("Allowed formats: JPG, JPEG, PNG, WEBP");
 
 		try {
-			Path uploadPath = Paths.get(uploadDir);
+			Path uploadPath = Paths.get(uploadDir).toAbsolutePath().normalize();
 			Files.createDirectories(uploadPath);
 
-			if (user.getProfilePhoto() != null)
-				Files.deleteIfExists(Paths.get(user.getProfilePhoto()));
+			deleteStoredPhoto(uploadPath, user.getProfilePhoto());
 
 			String newFilename = "user_" + userId + "_" + UUID.randomUUID() + extension;
-			Path filePath = uploadPath.resolve(newFilename);
+			Path filePath = uploadPath.resolve(newFilename).normalize();
+			if (!filePath.startsWith(uploadPath)) {
+				throw new IllegalArgumentException("Invalid file path");
+			}
 			Files.copy(file.getInputStream(), filePath, StandardCopyOption.REPLACE_EXISTING);
 
-			String relativePath = uploadDir + "/" + newFilename;
+			String relativePath = "/uploads/profile-photos/" + newFilename;
 			user.setProfilePhoto(relativePath);
 			userDao.saveUser(user);
 
@@ -172,6 +190,17 @@ public class UserService {
 
 		} catch (IOException e) {
 			throw new RuntimeException("Failed to upload profile photo: " + e.getMessage());
+		}
+	}
+
+	private void deleteStoredPhoto(Path uploadPath, String storedPath) throws IOException {
+		if (storedPath == null || storedPath.isBlank()) {
+			return;
+		}
+		String fileName = Paths.get(storedPath).getFileName().toString();
+		Path candidate = uploadPath.resolve(fileName).normalize();
+		if (candidate.startsWith(uploadPath)) {
+			Files.deleteIfExists(candidate);
 		}
 	}
 
@@ -215,10 +244,23 @@ public class UserService {
 	}
 
 	// ─── Delete User ───────────────────────────────────────────────────────────
+	@Transactional
 	public ResponseEntity<ResponseStructure<String>> deleteUser(Long id) {
 		User user = userDao.getUserById(id);
 		if (user == null)
 			throw new UserNotFoundException("User not found with id: " + id);
+
+		// Clean up child records first to satisfy FK constraints
+		tokenRepository.deleteAllByUserId(id);
+		recurringExpenseDao.deleteAllByUserId(id);
+		expenseDao.deleteAllByUserId(id);
+
+		try {
+			Path uploadPath = Paths.get(uploadDir).toAbsolutePath().normalize();
+			deleteStoredPhoto(uploadPath, user.getProfilePhoto());
+		} catch (IOException ignored) {
+			// Best-effort cleanup of stored photo file
+		}
 
 		userDao.deleteUser(id);
 
@@ -262,10 +304,18 @@ public class UserService {
 	}
 
 	// ─── Update Monthly Budget ─────────────────────────────────────────────────
-	public ResponseEntity<ResponseStructure<String>> updateBudget(Long userId, java.math.BigDecimal budget) {
+	public ResponseEntity<ResponseStructure<String>> updateBudget(Long userId, BigDecimal budget) {
 		User caller = securityUtils.getCurrentUser();
 		verifyOwnerOrAdmin(caller, userId);
+
+		if (budget == null || budget.compareTo(BigDecimal.ZERO) <= 0) {
+			throw new IllegalArgumentException("Monthly budget must be greater than 0");
+		}
+
 		User user = userDao.getUserById(userId);
+		if (user == null)
+			throw new UserNotFoundException("User not found with id: " + userId);
+
 		user.setMonthlyBudget(budget);
 		userDao.saveUser(user);
 		ResponseStructure<String> response = new ResponseStructure<>();

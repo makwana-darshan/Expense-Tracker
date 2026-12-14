@@ -7,8 +7,10 @@ import java.util.List;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.Pageable;
 import org.springframework.data.jpa.repository.JpaRepository;
+import org.springframework.data.jpa.repository.Modifying;
 import org.springframework.data.jpa.repository.Query;
 import org.springframework.data.repository.query.Param;
+import org.springframework.transaction.annotation.Transactional;
 
 import com.expensetracker.entity.Expense;
 
@@ -17,6 +19,11 @@ public interface ExpenseRepository extends JpaRepository<Expense, Long> {
 	List<Expense> findByUserId(Long userId);
 
 	Page<Expense> findByUserId(Long userId, Pageable pageable);
+
+	@Modifying
+	@Transactional
+	@Query("DELETE FROM Expense e WHERE e.user.id = :userId")
+	void deleteAllByUserId(@Param("userId") Long userId);
 
 	// ─── Totals ────────────────────────────────────────────────────────────────
 

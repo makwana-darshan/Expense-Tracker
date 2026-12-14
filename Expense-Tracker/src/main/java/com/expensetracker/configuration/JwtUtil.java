@@ -1,5 +1,6 @@
 package com.expensetracker.configuration;
 
+import java.nio.charset.StandardCharsets;
 import java.util.Date;
 
 import javax.crypto.SecretKey;
@@ -22,7 +23,7 @@ public class JwtUtil {
 	private long expirationMs;
 
 	private SecretKey getSigningKey() {
-		return Keys.hmacShaKeyFor(secret.getBytes());
+		return Keys.hmacShaKeyFor(secret.getBytes(StandardCharsets.UTF_8));
 	}
 
 	// Generate token — stores email, userId, role

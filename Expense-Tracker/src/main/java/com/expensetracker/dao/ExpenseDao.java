@@ -3,6 +3,7 @@ package com.expensetracker.dao;
 import java.math.BigDecimal;
 import java.time.LocalDate;
 import java.util.List;
+import java.util.Set;
 
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.data.domain.Page;
@@ -12,10 +13,14 @@ import org.springframework.data.domain.Sort;
 import org.springframework.stereotype.Repository;
 
 import com.expensetracker.entity.Expense;
+import com.expensetracker.enums.Categories;
 import com.expensetracker.repository.ExpenseRepository;
 
 @Repository
 public class ExpenseDao {
+
+	private static final Set<String> ALLOWED_SORT_FIELDS = Set.of(
+			"id", "title", "amount", "date", "time", "category", "paymentMethod", "createdAt", "updatedAt");
 
 	@Autowired
 	private ExpenseRepository expenseRepository;
@@ -42,6 +47,10 @@ public class ExpenseDao {
 
 	public void deleteExpense(Long id) {
 		expenseRepository.deleteById(id);
+	}
+
+	public void deleteAllByUserId(Long userId) {
+		expenseRepository.deleteAllByUserId(userId);
 	}
 
 	public BigDecimal getTotalExpenseByUser(Long userId) {
@@ -81,12 +90,28 @@ public class ExpenseDao {
 	}
 
 	public List<Expense> getExpenseByCategory(Long userId, String category) {
-		return expenseRepository.getExpenseByCategory(userId,
-				com.expensetracker.enums.Categories.valueOf(category.toUpperCase()));
+		if (category == null || category.isBlank()) {
+			throw new IllegalArgumentException("Category is required");
+		}
+		Categories parsed;
+		try {
+			parsed = Categories.valueOf(category.trim().toUpperCase());
+		} catch (IllegalArgumentException ex) {
+			throw new IllegalArgumentException("Invalid category: " + category);
+		}
+		return expenseRepository.getExpenseByCategory(userId, parsed);
 	}
 
 	public Page<Expense> getAllExpenseByUserPaginated(Long userId, int page, int size, String sortBy, String sortDir) {
-		Sort sort = sortDir.equalsIgnoreCase("asc") ? Sort.by(sortBy).ascending() : Sort.by(sortBy).descending();
+		if (page < 0) {
+			throw new IllegalArgumentException("Page index must be 0 or greater");
+		}
+		if (size < 1 || size > 100) {
+			throw new IllegalArgumentException("Page size must be between 1 and 100");
+		}
+		String safeSortBy = ALLOWED_SORT_FIELDS.contains(sortBy) ? sortBy : "date";
+		Sort sort = "asc".equalsIgnoreCase(sortDir) ? Sort.by(safeSortBy).ascending()
+				: Sort.by(safeSortBy).descending();
 		Pageable pageable = PageRequest.of(page, size, sort);
 		return expenseRepository.findByUserId(userId, pageable);
 	}

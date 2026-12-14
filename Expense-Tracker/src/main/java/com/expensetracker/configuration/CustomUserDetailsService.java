@@ -26,10 +26,12 @@ public class CustomUserDetailsService implements UserDetailsService {
 		}
 
 		String roleWithPrefix = "ROLE_" + user.getRole().name();
+		boolean disabled = Boolean.FALSE.equals(user.getStatus());
 
 		return org.springframework.security.core.userdetails.User
 				.withUsername(user.getEmail())
 				.password(user.getPassword())
+				.disabled(disabled)
 				.authorities(List.of(new SimpleGrantedAuthority(roleWithPrefix)))
 				.build();
 	}

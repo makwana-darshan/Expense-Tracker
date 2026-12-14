@@ -904,10 +904,17 @@
 		async function loadOverview() {
 			try {
 				const res = await apiFetch('/admin/users');
+				if (res.status === 401 || res.status === 403) {logout(); return;}
 				if (!res.ok) {
 					const err = await res.json();
 					console.error('Failed to load users:', res.status, err);
-					document.getElementById('recentUsersTable').innerHTML = `<tr><td colspan="4" style="color:var(--danger);padding:1rem;">Error ${res.status}: ${err.message || 'Failed to load users'}</td></tr>`;
+					const td = document.createElement('td');
+					td.colSpan = 4;
+					td.style.cssText = 'color:var(--danger);padding:1rem;';
+					td.textContent = `Error ${res.status}: ${err.message || 'Failed to load users'}`;
+					const tr = document.createElement('tr');
+					tr.appendChild(td);
+					document.getElementById('recentUsersTable').replaceChildren(tr);
 					return;
 				}
 				const data = await res.json();
@@ -917,14 +924,35 @@
 				document.getElementById('statAdmins').textContent = allUsers.filter(u => u.role === 'ADMIN').length;
 
 				const recent = [...allUsers].reverse().slice(0, 5);
-				document.getElementById('recentUsersTable').innerHTML = recent.length ? recent.map(u => `
-					<tr>
-						<td><strong>${u.fullName}</strong></td>
-						<td style="color:var(--muted);">${u.email}</td>
-						<td><span class="badge-role ${u.role === 'ADMIN' ? 'badge-admin' : 'badge-user'}">${u.role}</span></td>
-						<td style="color:var(--muted);">${u.createdAt ? new Date(u.createdAt).toLocaleDateString('en-IN') : '—'}</td>
-					</tr>
-				`).join('') : '<tr><td colspan="4" class="empty-state"><i class="bi bi-people"></i><p>No users found</p></td></tr>';
+				const recentTbody = document.getElementById('recentUsersTable');
+				if (!recent.length) {
+					recentTbody.innerHTML = '<tr><td colspan="4" class="empty-state"><i class="bi bi-people"></i><p>No users found</p></td></tr>';
+				} else {
+					recentTbody.replaceChildren(...recent.map(u => {
+						const tr = document.createElement('tr');
+						const nameTd = document.createElement('td');
+						const strong = document.createElement('strong');
+						strong.textContent = u.fullName || '';
+						nameTd.appendChild(strong);
+
+						const emailTd = document.createElement('td');
+						emailTd.style.color = 'var(--muted)';
+						emailTd.textContent = u.email || '';
+
+						const roleTd = document.createElement('td');
+						const roleSpan = document.createElement('span');
+						roleSpan.className = `badge-role ${u.role === 'ADMIN' ? 'badge-admin' : 'badge-user'}`;
+						roleSpan.textContent = u.role || 'USER';
+						roleTd.appendChild(roleSpan);
+
+						const joinedTd = document.createElement('td');
+						joinedTd.style.color = 'var(--muted)';
+						joinedTd.textContent = u.createdAt ? new Date(u.createdAt).toLocaleDateString('en-IN') : '—';
+
+						tr.append(nameTd, emailTd, roleTd, joinedTd);
+						return tr;
+					}));
+				}
 
 			} catch (e) {
 				console.error('loadOverview users error:', e);
@@ -956,10 +984,17 @@
 			document.getElementById('usersTable').innerHTML = '<tr><td colspan="7"><div class="skeleton" style="margin:8px 0;height:20px;"></div></td></tr>';
 			try {
 				const res = await apiFetch('/admin/users');
+				if (res.status === 401 || res.status === 403) {logout(); return;}
 				if (!res.ok) {
 					const err = await res.json();
 					console.error('loadUsers error:', res.status, err);
-					document.getElementById('usersTable').innerHTML = `<tr><td colspan="7" style="color:var(--danger);padding:1rem;">Error ${res.status}: ${err.message || 'Failed to load users'}</td></tr>`;
+					const td = document.createElement('td');
+					td.colSpan = 7;
+					td.style.cssText = 'color:var(--danger);padding:1rem;';
+					td.textContent = `Error ${res.status}: ${err.message || 'Failed to load users'}`;
+					const tr = document.createElement('tr');
+					tr.appendChild(td);
+					document.getElementById('usersTable').replaceChildren(tr);
 					return;
 				}
 				const data = await res.json();
@@ -972,36 +1007,75 @@
 		}
 
 		function renderUsersTable(users) {
+			const tbody = document.getElementById('usersTable');
 			if (!users.length) {
-				document.getElementById('usersTable').innerHTML = '<tr><td colspan="7"><div class="empty-state"><i class="bi bi-people"></i><p>No users found</p></div></td></tr>';
+				tbody.innerHTML = '<tr><td colspan="7"><div class="empty-state"><i class="bi bi-people"></i><p>No users found</p></div></td></tr>';
 				return;
 			}
-			document.getElementById('usersTable').innerHTML = users.map((u, i) => `
-				<tr>
-					<td style="color:var(--muted);">${i + 1}</td>
-					<td><strong>${u.fullName}</strong></td>
-					<td style="color:var(--muted);font-size:0.82rem;">${u.email}</td>
-					<td style="color:var(--muted);font-size:0.82rem;">${u.phone || '—'}</td>
-					<td><span class="badge-role ${u.role === 'ADMIN' ? 'badge-admin' : 'badge-user'}">${u.role}</span></td>
-					<td style="color:var(--muted);font-size:0.82rem;">${u.createdAt ? new Date(u.createdAt).toLocaleDateString('en-IN') : '—'}</td>
-					<td>
-						<div style="display:flex;gap:6px;">
-							<button class="btn-sm-accent" onclick="openRoleModal(${u.id}, '${u.fullName}', '${u.role}')">
-								<i class="bi bi-shield"></i> Role
-							</button>
-							${u.role !== 'ADMIN' ? `<button class="btn-sm-danger" onclick="openDeleteModal(${u.id}, '${u.fullName}')">
-								<i class="bi bi-trash"></i>
-							</button>` : ''}
-						</div>
-					</td>
-				</tr>
-			`).join('');
+			tbody.replaceChildren(...users.map((u, i) => {
+				const tr = document.createElement('tr');
+
+				const numTd = document.createElement('td');
+				numTd.style.color = 'var(--muted)';
+				numTd.textContent = String(i + 1);
+
+				const nameTd = document.createElement('td');
+				const strong = document.createElement('strong');
+				strong.textContent = u.fullName || '';
+				nameTd.appendChild(strong);
+
+				const emailTd = document.createElement('td');
+				emailTd.style.cssText = 'color:var(--muted);font-size:0.82rem;';
+				emailTd.textContent = u.email || '';
+
+				const phoneTd = document.createElement('td');
+				phoneTd.style.cssText = 'color:var(--muted);font-size:0.82rem;';
+				phoneTd.textContent = u.phone || '—';
+
+				const roleTd = document.createElement('td');
+				const roleSpan = document.createElement('span');
+				roleSpan.className = `badge-role ${u.role === 'ADMIN' ? 'badge-admin' : 'badge-user'}`;
+				roleSpan.textContent = u.role || 'USER';
+				roleTd.appendChild(roleSpan);
+
+				const joinedTd = document.createElement('td');
+				joinedTd.style.cssText = 'color:var(--muted);font-size:0.82rem;';
+				joinedTd.textContent = u.createdAt ? new Date(u.createdAt).toLocaleDateString('en-IN') : '—';
+
+				const actionTd = document.createElement('td');
+				const btnWrap = document.createElement('div');
+				btnWrap.style.cssText = 'display:flex;gap:6px;';
+
+				const roleBtn = document.createElement('button');
+				roleBtn.className = 'btn-sm-accent';
+				roleBtn.type = 'button';
+				const shieldIcon = document.createElement('i');
+				shieldIcon.className = 'bi bi-shield';
+				roleBtn.append(shieldIcon, document.createTextNode(' Role'));
+				roleBtn.addEventListener('click', () => openRoleModal(u.id, u.fullName, u.role));
+				btnWrap.appendChild(roleBtn);
+
+				if (u.role !== 'ADMIN') {
+					const delBtn = document.createElement('button');
+					delBtn.className = 'btn-sm-danger';
+					delBtn.type = 'button';
+					const trashIcon = document.createElement('i');
+					trashIcon.className = 'bi bi-trash';
+					delBtn.appendChild(trashIcon);
+					delBtn.addEventListener('click', () => openDeleteModal(u.id, u.fullName));
+					btnWrap.appendChild(delBtn);
+				}
+
+				actionTd.appendChild(btnWrap);
+				tr.append(numTd, nameTd, emailTd, phoneTd, roleTd, joinedTd, actionTd);
+				return tr;
+			}));
 		}
 
 		function filterUsers() {
 			const q = document.getElementById('userSearch').value.toLowerCase();
 			const filtered = allUsers.filter(u =>
-				u.fullName.toLowerCase().includes(q) || u.email.toLowerCase().includes(q)
+				(u.fullName || '').toLowerCase().includes(q) || (u.email || '').toLowerCase().includes(q)
 			);
 			renderUsersTable(filtered);
 		}
@@ -1013,6 +1087,7 @@
 			document.getElementById('expEndDate').value = '';
 			try {
 				const res = await apiFetch('/expense/getAll');
+				if (res.status === 401 || res.status === 403) {logout(); return;}
 				const data = await res.json();
 				allExpenses = data.data || [];
 				renderExpensesTable(allExpenses);
@@ -1030,6 +1105,7 @@
 			document.getElementById('expensesTable').innerHTML = '<tr><td colspan="7"><div class="skeleton" style="margin:8px 0;height:20px;"></div></td></tr>';
 			try {
 				const res = await apiFetch(`/expense/search?startDate=${start}&endDate=${end}`);
+				if (res.status === 401 || res.status === 403) {logout(); return;}
 				const data = await res.json();
 				const expenses = data.data?.expenses || [];
 				allExpenses = expenses;
@@ -1043,28 +1119,61 @@
 			const total = expenses.reduce((sum, e) => sum + parseFloat(e.amount || 0), 0);
 			document.getElementById('expensesTotal').textContent = '₹' + total.toLocaleString('en-IN', {maximumFractionDigits: 2});
 
+			const tbody = document.getElementById('expensesTable');
 			if (!expenses.length) {
-				document.getElementById('expensesTable').innerHTML = '<tr><td colspan="7"><div class="empty-state"><i class="bi bi-receipt"></i><p>No expenses found</p></div></td></tr>';
+				tbody.innerHTML = '<tr><td colspan="7"><div class="empty-state"><i class="bi bi-receipt"></i><p>No expenses found</p></div></td></tr>';
 				return;
 			}
 
-			document.getElementById('expensesTable').innerHTML = expenses.map((e, i) => `
-				<tr>
-					<td style="color:var(--muted);">${i + 1}</td>
-					<td><strong>${e.title}</strong>${e.description ? `<div style="font-size:0.75rem;color:var(--muted);">${e.description}</div>` : ''}</td>
-					<td style="font-size:0.82rem;color:var(--muted);">${e.user?.fullName || '—'}</td>
-					<td><span class="badge-category">${e.category || '—'}</span></td>
-					<td style="color:var(--accent);font-weight:700;">₹${parseFloat(e.amount).toLocaleString('en-IN', {minimumFractionDigits: 2})}</td>
-					<td style="font-size:0.82rem;color:var(--muted);">${e.paymentMethod || '—'}</td>
-					<td style="font-size:0.82rem;color:var(--muted);">${e.date ? new Date(e.date).toLocaleDateString('en-IN') : '—'}</td>
-				</tr>
-			`).join('');
+			tbody.replaceChildren(...expenses.map((e, i) => {
+				const tr = document.createElement('tr');
+
+				const numTd = document.createElement('td');
+				numTd.style.color = 'var(--muted)';
+				numTd.textContent = String(i + 1);
+
+				const titleTd = document.createElement('td');
+				const strong = document.createElement('strong');
+				strong.textContent = e.title || '';
+				titleTd.appendChild(strong);
+				if (e.description) {
+					const descDiv = document.createElement('div');
+					descDiv.style.cssText = 'font-size:0.75rem;color:var(--muted);';
+					descDiv.textContent = e.description;
+					titleTd.appendChild(descDiv);
+				}
+
+				const userTd = document.createElement('td');
+				userTd.style.cssText = 'font-size:0.82rem;color:var(--muted);';
+				userTd.textContent = e.user?.fullName || '—';
+
+				const catTd = document.createElement('td');
+				const catSpan = document.createElement('span');
+				catSpan.className = 'badge-category';
+				catSpan.textContent = e.category || '—';
+				catTd.appendChild(catSpan);
+
+				const amtTd = document.createElement('td');
+				amtTd.style.cssText = 'color:var(--accent);font-weight:700;';
+				amtTd.textContent = '₹' + parseFloat(e.amount || 0).toLocaleString('en-IN', {minimumFractionDigits: 2});
+
+				const payTd = document.createElement('td');
+				payTd.style.cssText = 'font-size:0.82rem;color:var(--muted);';
+				payTd.textContent = e.paymentMethod || '—';
+
+				const dateTd = document.createElement('td');
+				dateTd.style.cssText = 'font-size:0.82rem;color:var(--muted);';
+				dateTd.textContent = e.date ? new Date(e.date).toLocaleDateString('en-IN') : '—';
+
+				tr.append(numTd, titleTd, userTd, catTd, amtTd, payTd, dateTd);
+				return tr;
+			}));
 		}
 
 		function filterExpenses() {
 			const q = document.getElementById('expenseSearch').value.toLowerCase();
 			const filtered = allExpenses.filter(e =>
-				e.title.toLowerCase().includes(q) ||
+				(e.title || '').toLowerCase().includes(q) ||
 				(e.user?.fullName || '').toLowerCase().includes(q)
 			);
 			renderExpensesTable(filtered);
@@ -1132,7 +1241,9 @@
 			const container = document.getElementById('toastContainer');
 			const toast = document.createElement('div');
 			toast.className = `toast ${type}`;
-			toast.innerHTML = `<i class="bi bi-${type === 'success' ? 'check-circle' : 'exclamation-circle'}"></i> ${msg}`;
+			const icon = document.createElement('i');
+			icon.className = `bi bi-${type === 'success' ? 'check-circle' : 'exclamation-circle'}`;
+			toast.append(icon, document.createTextNode(' ' + msg));
 			container.appendChild(toast);
 			setTimeout(() => toast.remove(), 3500);
 		}

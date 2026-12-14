@@ -14,33 +14,31 @@ public class UserDao {
 	@Autowired
 	private UserRepository userRepository;
 
-	// ✅ Create User
+	// Create User
 	public User saveUser(User user) {
 		return userRepository.save(user);
 	}
 
 	public User login(String email, String password) {
-	    return userRepository.findByEmailAndPassword(email, password)
-	            .orElse(null);
+		return userRepository.findByEmailAndPassword(email, password).orElse(null);
 	}
-	
-	
-	// ✅ Get All Users
+
+	// Get All Users
 	public List<User> getAllUsers() {
 		return userRepository.findAll();
 	}
 
-	// ✅ Get User by ID
+	// Get User by ID (returns null if not found so service throws UserNotFoundException)
 	public User getUserById(Long id) {
-		return userRepository.findById(id).orElseThrow(() -> new RuntimeException("User not found"));
+		return userRepository.findById(id).orElse(null);
 	}
 
-	// ✅ Get User by Email
+	// Get User by Email
 	public User findByEmail(String email) {
 		return userRepository.findByEmail(email).orElse(null);
 	}
 
-	// ✅ Delete User
+	// Delete User
 	public void deleteUser(Long id) {
 		userRepository.deleteById(id);
 	}

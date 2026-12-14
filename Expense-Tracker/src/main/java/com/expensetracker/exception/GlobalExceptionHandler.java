@@ -1,5 +1,6 @@
 package com.expensetracker.exception;
 
+import org.springframework.dao.InvalidDataAccessApiUsageException;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
 import org.springframework.http.converter.HttpMessageNotReadableException;
@@ -90,6 +91,14 @@ public class GlobalExceptionHandler {
 		return buildError(HttpStatus.BAD_REQUEST, ex.getMessage(), request);
 	}
 
+	// ─── 400 – Invalid argument ────────────────────────────────────────────────
+	@ExceptionHandler({ IllegalArgumentException.class, InvalidDataAccessApiUsageException.class })
+	public ResponseEntity<ResponseStructure<String>> handleIllegalArgument(Exception ex,
+			HttpServletRequest request) {
+		String message = ex.getCause() != null ? ex.getCause().getMessage() : ex.getMessage();
+		return buildError(HttpStatus.BAD_REQUEST, message, request);
+	}
+
 	// ─── 400 – @Valid field-level validation ──────────────────────────────────
 	@ExceptionHandler(MethodArgumentNotValidException.class)
 	public ResponseEntity<ResponseStructure<String>> handleValidation(MethodArgumentNotValidException ex,
@@ -119,8 +128,9 @@ public class GlobalExceptionHandler {
 	@ExceptionHandler(MethodArgumentTypeMismatchException.class)
 	public ResponseEntity<ResponseStructure<String>> handleTypeMismatch(MethodArgumentTypeMismatchException ex,
 			HttpServletRequest request) {
-		String msg = "Invalid value for parameter '" + ex.getName() + "': expected type "
-				+ ex.getRequiredType().getSimpleName();
+		Class<?> requiredType = ex.getRequiredType();
+		String typeName = requiredType != null ? requiredType.getSimpleName() : "valid value";
+		String msg = "Invalid value for parameter '" + ex.getName() + "': expected type " + typeName;
 		return buildError(HttpStatus.BAD_REQUEST, msg, request);
 	}
 
@@ -133,26 +143,24 @@ public class GlobalExceptionHandler {
 		return buildError(HttpStatus.BAD_REQUEST, msg, request);
 	}
 
-	// ─── 500 – Catch-all ───────────────────────────────────────────────────────
-	@ExceptionHandler(Exception.class)
-	public ResponseEntity<ResponseStructure<String>> handleGeneral(Exception ex, HttpServletRequest request) {
-		return buildError(HttpStatus.INTERNAL_SERVER_ERROR, "An unexpected error occurred: " + ex.getMessage(),
-				request);
-	}
-
-	// ─── 400 – Invalid or already-used reset token
-
+	// ─── 400 – Invalid or already-used reset token ────────────────────────────
 	@ExceptionHandler(InvalidTokenException.class)
 	public ResponseEntity<ResponseStructure<String>> handleInvalidToken(InvalidTokenException ex,
 			HttpServletRequest request) {
 		return buildError(HttpStatus.BAD_REQUEST, ex.getMessage(), request);
 	}
 
-	// ─── 400 – Expired reset token
-
+	// ─── 400 – Expired reset token ────────────────────────────────────────────
 	@ExceptionHandler(TokenExpiredException.class)
 	public ResponseEntity<ResponseStructure<String>> handleTokenExpired(TokenExpiredException ex,
 			HttpServletRequest request) {
 		return buildError(HttpStatus.BAD_REQUEST, ex.getMessage(), request);
+	}
+
+	// ─── 500 – Catch-all ───────────────────────────────────────────────────────
+	@ExceptionHandler(Exception.class)
+	public ResponseEntity<ResponseStructure<String>> handleGeneral(Exception ex, HttpServletRequest request) {
+		return buildError(HttpStatus.INTERNAL_SERVER_ERROR, "An unexpected error occurred: " + ex.getMessage(),
+				request);
 	}
 }

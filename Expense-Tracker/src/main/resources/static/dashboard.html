@@ -563,8 +563,11 @@
 			return '₹' + parseFloat(amount || 0).toLocaleString('en-IN', {minimumFractionDigits: 2});
 		}
 
-		function getBadge(category) {
-			return `<span class="badge-category badge-${category}">${category}</span>`;
+		function createCategoryBadge(category) {
+			const span = document.createElement('span');
+			span.className = `badge-category badge-${category || 'OTHER'}`;
+			span.textContent = category || 'OTHER';
+			return span;
 		}
 
 		async function loadDashboard() {
@@ -575,8 +578,23 @@
 			const headers = {'Authorization': 'Bearer ' + token};
 
 			try {
+				// Refresh profile so budget/name stay in sync
+				const profileRes = await fetch(`${BASE_URL}/user/profile/${userId}`, {headers});
+				if (profileRes.status === 401 || profileRes.status === 403) {
+					logout();
+					return;
+				}
+				if (profileRes.ok) {
+					const profileData = await profileRes.json();
+					if (profileData.data) {
+						session.user = profileData.data;
+						sessionStorage.setItem('user', JSON.stringify(session));
+					}
+				}
+
 				// Total
 				const totalRes = await fetch(`${BASE_URL}/report/total/${userId}`, {headers});
+				if (totalRes.status === 401) {logout(); return;}
 				const totalData = await totalRes.json();
 				document.getElementById('totalSpent').textContent = formatCurrency(totalData.data);
 
@@ -604,21 +622,50 @@
 				const expenses = allData.data || [];
 				document.getElementById('totalEntries').textContent = expenses.length;
 
-				// Recent 5 expenses
+				// Recent 5 expenses (rendered safely via DOM APIs to prevent XSS)
 				const recent = expenses.slice(-5).reverse();
 				const tbody = document.getElementById('expenseBody');
 				if (recent.length === 0) {
 					tbody.innerHTML = `<tr><td colspan="5"><div class="empty-state"><i class="bi bi-inbox"></i>No expenses yet. <a href="/add-expense" style="color:var(--accent);">Add one!</a></div></td></tr>`;
 				} else {
-					tbody.innerHTML = recent.map(e => `
-            <tr>
-              <td><strong>${e.title}</strong>${e.description ? `<br><small style="color:var(--muted);">${e.description}</small>` : ''}</td>
-              <td>${getBadge(e.category)}</td>
-              <td style="color:var(--muted);font-size:0.8rem;">${e.date}</td>
-              <td style="color:var(--muted);font-size:0.8rem;">${e.paymentMethod || '-'}</td>
-              <td style="text-align:right;"><span class="amount-text" style="color:var(--accent);">${formatCurrency(e.amount)}</span></td>
-            </tr>
-          `).join('');
+					const rows = recent.map(e => {
+						const tr = document.createElement('tr');
+
+						const titleTd = document.createElement('td');
+						const strong = document.createElement('strong');
+						strong.textContent = e.title || '';
+						titleTd.appendChild(strong);
+						if (e.description) {
+							titleTd.appendChild(document.createElement('br'));
+							const small = document.createElement('small');
+							small.style.color = 'var(--muted)';
+							small.textContent = e.description;
+							titleTd.appendChild(small);
+						}
+
+						const catTd = document.createElement('td');
+						catTd.appendChild(createCategoryBadge(e.category));
+
+						const dateTd = document.createElement('td');
+						dateTd.style.cssText = 'color:var(--muted);font-size:0.8rem;';
+						dateTd.textContent = e.date || '-';
+
+						const payTd = document.createElement('td');
+						payTd.style.cssText = 'color:var(--muted);font-size:0.8rem;';
+						payTd.textContent = e.paymentMethod || '-';
+
+						const amtTd = document.createElement('td');
+						amtTd.style.textAlign = 'right';
+						const amtSpan = document.createElement('span');
+						amtSpan.className = 'amount-text';
+						amtSpan.style.color = 'var(--accent)';
+						amtSpan.textContent = formatCurrency(e.amount);
+						amtTd.appendChild(amtSpan);
+
+						tr.append(titleTd, catTd, dateTd, payTd, amtTd);
+						return tr;
+					});
+					tbody.replaceChildren(...rows);
 				}
 			} catch (err) {
 				console.error(err);

@@ -8,6 +8,7 @@ import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
 import org.springframework.scheduling.annotation.Scheduled;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
 
 import com.expensetracker.configuration.SecurityUtils;
 import com.expensetracker.dao.ExpenseDao;
@@ -19,6 +20,7 @@ import com.expensetracker.entity.RecurringExpense;
 import com.expensetracker.entity.User;
 import com.expensetracker.enums.Roles;
 import com.expensetracker.exception.ExpenseNotFoundException;
+import com.expensetracker.exception.InvalidDateRangeException;
 import com.expensetracker.exception.UnauthorizedAccessException;
 import com.expensetracker.exception.UserNotFoundException;
 
@@ -39,6 +41,12 @@ public class RecurringExpenseService {
 			throw new UnauthorizedAccessException("Access denied: you can only manage your own recurring expenses");
 	}
 
+	private void validateDates(LocalDate startDate, LocalDate endDate) {
+		if (endDate != null && startDate != null && endDate.isBefore(startDate)) {
+			throw new InvalidDateRangeException("endDate (" + endDate + ") must not be before startDate (" + startDate + ")");
+		}
+	}
+
 	public ResponseEntity<ResponseStructure<RecurringExpense>> create(RecurringExpense recurring, Long userId) {
 		User caller = securityUtils.getCurrentUser();
 		checkAccess(caller, userId);
@@ -46,6 +54,8 @@ public class RecurringExpenseService {
 		User user = userDao.getUserById(userId);
 		if (user == null)
 			throw new UserNotFoundException("User not found with id: " + userId);
+
+		validateDates(recurring.getStartDate(), recurring.getEndDate());
 
 		recurring.setUser(user);
 		if (recurring.getNextDueDate() == null)
@@ -91,6 +101,8 @@ public class RecurringExpenseService {
 
 		User caller = securityUtils.getCurrentUser();
 		checkAccess(caller, existing.getUser().getId());
+
+		validateDates(updated.getStartDate(), updated.getEndDate());
 
 		existing.setTitle(updated.getTitle());
 		existing.setDescription(updated.getDescription());
@@ -157,30 +169,38 @@ public class RecurringExpenseService {
 		return new ResponseEntity<>(response, HttpStatus.OK);
 	}
 
+	@Transactional
 	@Scheduled(cron = "0 0 0 * * *")
 	public void processRecurringExpenses() {
 		LocalDate today = LocalDate.now();
 		List<RecurringExpense> dueList = recurringExpenseDao.getDueRecurring(today);
 
 		for (RecurringExpense recurring : dueList) {
-			if (recurring.getEndDate() != null && today.isAfter(recurring.getEndDate())) {
-				recurring.setActive(false);
-				recurringExpenseDao.save(recurring);
-				continue;
+			LocalDate dueDate = recurring.getNextDueDate();
+			while (!dueDate.isAfter(today)) {
+				if (recurring.getEndDate() != null && dueDate.isAfter(recurring.getEndDate())) {
+					recurring.setActive(false);
+					break;
+				}
+
+				Expense expense = new Expense();
+				expense.setTitle(recurring.getTitle());
+				expense.setDescription(recurring.getDescription());
+				expense.setAmount(recurring.getAmount());
+				expense.setDate(dueDate);
+				expense.setTime(recurring.getTime());
+				expense.setCategory(recurring.getCategory());
+				expense.setPaymentMethod(recurring.getPaymentMethod());
+				expense.setUser(recurring.getUser());
+				expenseDao.saveExpense(expense);
+
+				dueDate = advanceDate(dueDate, recurring);
+				if (recurring.getEndDate() != null && dueDate.isAfter(recurring.getEndDate())) {
+					recurring.setActive(false);
+				}
 			}
 
-			Expense expense = new Expense();
-			expense.setTitle(recurring.getTitle());
-			expense.setDescription(recurring.getDescription());
-			expense.setAmount(recurring.getAmount());
-			expense.setDate(recurring.getNextDueDate());
-			expense.setTime(recurring.getTime());
-			expense.setCategory(recurring.getCategory());
-			expense.setPaymentMethod(recurring.getPaymentMethod());
-			expense.setUser(recurring.getUser());
-			expenseDao.saveExpense(expense);
-
-			recurring.setNextDueDate(advanceDate(recurring.getNextDueDate(), recurring));
+			recurring.setNextDueDate(dueDate);
 			recurringExpenseDao.save(recurring);
 		}
 	}
